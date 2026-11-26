@@ -910,3 +910,52 @@ body.con-ventana { overflow: hidden; }
 
 @keyframes aparecer { from { opacity: 0; } }
 @keyframes saltar { from { opacity: 0; transform: translateY(24px) scale(0.85); } }
+
+/* ===== Productos y datos de pago ===== */
+.item-producto { flex-wrap: wrap; }
+.item-producto .item-nombre { flex-basis: 100%; }
+
+.item-acciones {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.boton[hidden] { display: none; }
+
+.casilla-pago { padding-top: 0; margin-bottom: 10px; }
+.casilla-pago input { flex-shrink: 0; }
+
+.doc-pago p { margin: 1px 0; overflow-wrap: anywhere; }
+
+/* ===== Palomita animada ===== */
+.ventana-exito {
+  padding-bottom: 12px;
+  cursor: pointer;
+}
+
+.palomita {
+  display: block;
+  width: 86px;
+  height: 86px;
+  margin: 0 auto 14px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: latir-una-vez 0.4s ease 0.75s;
+}
+
+.palomita-circulo,
+.palomita-trazo {
+  stroke: #2fa866;
+  stroke-width: 4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+.palomita-circulo { animation: dibujar 0.55s ease backwards; }
+.palomita-trazo { animation: dibujar 0.4s ease 0.45s backwards; }
+
+@keyframes dibujar { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
+@keyframes latir-una-vez { 50% { transform: scale(1.14); } }

@@ -1,6 +1,6 @@
 // Guarda los archivos de la app para que abra sin internet
 // IMPORTANTE: cada vez que cambies un archivo, sube este número (v10, v11...)
-const NOMBRE_CACHE = 'cotizador-v13';
+const NOMBRE_CACHE = 'cotizador-v14';
 const ARCHIVOS = [
   './', 'index.html', 'estilos.css', 'app.js', 'manifest.json',
   'icono.svg', 'icono-192.png', 'icono-512.png', 'icono-maskable-512.png'

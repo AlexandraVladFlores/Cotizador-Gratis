@@ -141,6 +141,11 @@
         <textarea data-campo="notas" rows="3" placeholder="Ej. Incluye instalación y garantía de 6 meses."></textarea>
         <label>Condiciones de pago y entrega</label>
         <textarea data-campo="condiciones" rows="5"></textarea>
+        <div class="casilla casilla-pago">
+          <input type="checkbox" id="casillaPago" data-campo="mostrarPago">
+          <label for="casillaPago">Mostrar mis datos de pago</label>
+        </div>
+        <p class="ayuda">Los datos de pago se capturan en Mi negocio.</p>
       </div>
 
       <button type="button" id="botonIrVista" class="boton boton-principal">Ver vista previa →</button>
@@ -167,8 +172,8 @@
 
     <!-- ========== PANTALLA: MIS PRODUCTOS CREADOS ========== -->
     <section id="pantalla-productos" class="pantalla">
-      <div class="tarjeta">
-        <h3>Crear producto o servicio</h3>
+      <div class="tarjeta" id="formularioProducto">
+        <h3 id="tituloProducto">Crear producto o servicio</h3>
         <p class="ayuda">Guarda tus productos o servicios frecuentes para agregarlos con un toque.</p>
         <label for="catalogoNombre">Nombre</label>
         <input type="text" id="catalogoNombre" placeholder="Ej. Silla Tiffany">
@@ -197,6 +202,7 @@
           </div>
         </div>
         <button type="button" id="botonAgregarCatalogo" class="boton boton-secundario">+ Guardar en catálogo</button>
+        <button type="button" id="botonCancelarEdicion" class="boton boton-peligro" hidden>Cancelar edición</button>
       </div>
 
       <div class="tarjeta">
@@ -252,6 +258,18 @@
         <label>Logotipo (opcional)</label>
         <input type="file" id="archivoLogo" accept="image/*">
         <div id="vistaLogo" class="vista-logo"></div>
+      </div>
+
+      <div class="tarjeta">
+        <h3>Datos de pago</h3>
+        <p class="ayuda">Aparecen en la cotización para que tu cliente sepa dónde pagar.</p>
+        <label for="pagoBanco">Banco</label>
+        <input type="text" id="pagoBanco" data-negocio="pagoBanco" placeholder="Nombre del banco">
+        <label for="pagoTitular">Titular de la cuenta</label>
+        <input type="text" id="pagoTitular" data-negocio="pagoTitular" placeholder="Nombre completo">
+        <label for="pagoClabe">CLABE (18 dígitos)</label>
+        <input type="text" id="pagoClabe" data-negocio="pagoClabe" inputmode="numeric" maxlength="23" autocomplete="off">
+        <button type="button" id="botonGuardarPago" class="boton boton-principal"><span class="icono" aria-hidden="true">🏦</span>Guardar datos de pago</button>
       </div>
 
       <div class="tarjeta">
@@ -313,6 +331,18 @@
 
   <!-- Aviso corto -->
   <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+  <!-- Ventana de éxito con palomita animada -->
+  <div id="exito" class="ventana-fondo" hidden>
+    <div class="ventana ventana-exito" role="status">
+      <svg class="palomita" viewBox="0 0 52 52" aria-hidden="true">
+        <circle class="palomita-circulo" cx="26" cy="26" r="24" pathLength="1"/>
+        <path class="palomita-trazo" d="M14 27 l8 8 l16 -17" pathLength="1"/>
+      </svg>
+      <h2 id="exitoTitulo"></h2>
+      <p id="exitoMensaje"></p>
+    </div>
+  </div>
 
   <!-- Ventana de confirmación -->
   <div id="ventana" class="ventana-fondo" hidden>

@@ -57,6 +57,25 @@ function avisar(mensaje) {
   avisar.temporizador = setTimeout(() => caja.classList.remove('visible'), 3200);
 }
 
+// Ventana de éxito: se cierra sola o al tocarla
+function celebrar(titulo, mensaje = '') {
+  $('aviso').classList.remove('visible');
+  $('exitoTitulo').textContent = titulo;
+  $('exitoMensaje').textContent = mensaje;
+  $('exito').hidden = true;
+  void $('exito').offsetWidth; // reinicia la animación
+  $('exito').hidden = false;
+  clearTimeout(celebrar.temporizador);
+  celebrar.temporizador = setTimeout(cerrarExito, 2200);
+}
+
+function cerrarExito() {
+  clearTimeout(celebrar.temporizador);
+  $('exito').hidden = true;
+}
+
+$('exito').addEventListener('click', cerrarExito);
+
 // Ventana de confirmación. Responde true (aceptar) o false (cancelar)
 function preguntar({ icono, titulo, mensaje, aceptar, peligro = false }) {
   const ventana = $('ventana');
@@ -151,6 +170,9 @@ const NEGOCIO_BASE = {
   correo: '',
   logo: '',
   tema: 'clasico',
+  pagoBanco: '',
+  pagoTitular: '',
+  pagoClabe: '',
   prefijoFolio: 'COT',
   ivaPorcentaje: 16,
   vigenciaDias: 7,
@@ -198,7 +220,8 @@ function crearCotizacion() {
     ivaPorcentaje: negocio.ivaPorcentaje,
     anticipoPorcentaje: negocio.anticipoPorcentaje,
     notas: '',
-    condiciones: negocio.condiciones
+    condiciones: negocio.condiciones,
+    mostrarPago: true
   };
 }
 
@@ -280,6 +303,8 @@ $('botonIrVista').addEventListener('click', () => mostrarPantalla('vista'));
 
 // Pasa los datos de la cotización a los campos del formulario
 function cargarFormulario() {
+  // Las cotizaciones creadas antes no tenían esta opción
+  if (cotizacion.mostrarPago === undefined) cotizacion.mostrarPago = true;
   document.querySelectorAll('[data-campo]').forEach(campo => {
     const valor = leerRuta(cotizacion, campo.dataset.campo);
     if (campo.type === 'checkbox') campo.checked = !!valor;
@@ -435,6 +460,15 @@ function htmlDocumento(c) {
   const condiciones = c.condiciones.trim()
     ? `<div class="doc-texto"><h5>Condiciones</h5>${esc(c.condiciones).replace(/\n/g, '<br>')}</div>` : '';
 
+  const lineasPago = [
+    ['Banco', n.pagoBanco],
+    ['Titular', n.pagoTitular],
+    ['CLABE', n.pagoClabe]
+  ].filter(([, valor]) => String(valor || '').trim())
+    .map(([nombre, valor]) => `<p><strong>${nombre}:</strong> ${esc(valor)}</p>`).join('');
+  const datosPago = c.mostrarPago !== false && lineasPago
+    ? `<div class="doc-texto doc-pago"><h5>Datos de pago</h5>${lineasPago}</div>` : '';
+
   return `
     <div class="documento">
       <div class="doc-encabezado">
@@ -478,6 +512,7 @@ function htmlDocumento(c) {
 
       <div class="doc-totales">${totales}</div>
 
+      ${datosPago}
       ${notas}
       ${condiciones}
 
@@ -517,7 +552,7 @@ function guardarCotizacion() {
   }
 
   guardar(CLAVE_HISTORIAL, historial);
-  avisar('Cotización guardada');
+  celebrar(posicion >= 0 ? '¡Cotización actualizada!' : '¡Cotización guardada!', `Folio ${copia.folio}`);
   return true;
 }
 
@@ -529,7 +564,7 @@ function opcionesPdf(nombreArchivo) {
     // scrollX y scrollY en 0 evitan que la hoja salga recorrida y cortada
     html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.doc-totales', '.doc-firmas'] }
+    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.doc-totales', '.doc-pago', '.doc-firmas'] }
   };
 }
 
@@ -725,7 +760,7 @@ $('listaHistorial').addEventListener('click', async evento => {
     historial.splice(posicion, 1);
     guardar(CLAVE_HISTORIAL, historial);
     dibujarHistorial();
-    avisar('Cotización eliminada');
+    celebrar('¡Cotización eliminada!');
   }
 });
 
@@ -743,6 +778,31 @@ $('pantalla-negocio').addEventListener('input', evento => {
   if (!campo) return;
   negocio[campo] = evento.target.type === 'number' ? num(evento.target.value) : evento.target.value;
   guardar(CLAVE_NEGOCIO, negocio);
+});
+
+// ----- Datos de pago -----
+// La CLABE tiene 18 dígitos y el último sirve para detectar errores al escribirla
+function clabeValida(texto) {
+  const clabe = texto.replace(/[\s-]/g, '');
+  if (!/^\d{18}$/.test(clabe)) return false;
+  const pesos = [3, 7, 1];
+  let suma = 0;
+  for (let i = 0; i < 17; i++) suma += (Number(clabe[i]) * pesos[i % 3]) % 10;
+  return (10 - (suma % 10)) % 10 === Number(clabe[17]);
+}
+
+$('botonGuardarPago').addEventListener('click', () => {
+  const clabe = String(negocio.pagoClabe || '').trim();
+  if (!negocio.pagoBanco.trim() && !negocio.pagoTitular.trim() && !clabe) {
+    avisar('Escribe tus datos de pago.');
+    return;
+  }
+  if (clabe && !clabeValida(clabe)) {
+    avisar('Revisa la CLABE: no coincide. Son 18 dígitos.');
+    return;
+  }
+  guardar(CLAVE_NEGOCIO, negocio);
+  celebrar('¡Datos de pago guardados!', 'Revisa que sean correctos en la vista previa.');
 });
 
 // ----- Tema de colores -----
@@ -793,7 +853,26 @@ $('vistaLogo').addEventListener('click', evento => {
   dibujarLogo();
 });
 
-// ----- Catálogo -----
+// ----- Catálogo: crear y editar -----
+let productoEnEdicion = null; // el producto que se está editando, o null
+
+// Cambia el formulario entre "crear" y "editar" y llena sus campos
+function modoProducto(producto) {
+  productoEnEdicion = producto;
+  $('catalogoNombre').value = producto ? producto.nombre : '';
+  $('catalogoDescripcion').value = producto ? producto.descripcion : '';
+  $('catalogoUnidad').value = producto ? producto.unidad : 'Pieza';
+  $('catalogoPrecio').value = producto ? producto.precio : '';
+  $('tituloProducto').textContent = producto ? '✏️ Editar producto' : 'Crear producto o servicio';
+  $('botonAgregarCatalogo').textContent = producto ? '💾 Guardar cambios' : '+ Guardar en catálogo';
+  $('botonCancelarEdicion').hidden = !producto;
+}
+
+$('botonCancelarEdicion').addEventListener('click', () => {
+  modoProducto(null);
+  avisar('Edición cancelada');
+});
+
 $('botonAgregarCatalogo').addEventListener('click', () => {
   const nombre = $('catalogoNombre').value.trim();
   const descripcion = $('catalogoDescripcion').value.trim();
@@ -804,15 +883,16 @@ $('botonAgregarCatalogo').addEventListener('click', () => {
     return;
   }
 
-  negocio.catalogo.push({ nombre, descripcion, unidad: $('catalogoUnidad').value, precio });
+  const datos = { nombre, descripcion, unidad: $('catalogoUnidad').value, precio };
+  const editando = negocio.catalogo.includes(productoEnEdicion);
+  if (editando) Object.assign(productoEnEdicion, datos);
+  else negocio.catalogo.push(datos);
   guardar(CLAVE_NEGOCIO, negocio);
 
-  $('catalogoNombre').value = '';
-  $('catalogoDescripcion').value = '';
-  $('catalogoPrecio').value = '';
+  modoProducto(null);
   dibujarCatalogo();
   dibujarSelectorCatalogo();
-  avisar('Guardado en el catálogo');
+  celebrar(editando ? '¡Producto editado!' : '¡Producto guardado!', nombre);
 });
 
 $('listaCatalogo').addEventListener('click', async evento => {
@@ -828,6 +908,15 @@ $('listaCatalogo').addEventListener('click', async evento => {
     return;
   }
 
+  const editar = evento.target.closest('[data-editar]');
+  if (editar) {
+    modoProducto(negocio.catalogo[Number(editar.dataset.editar)]);
+    $('formularioProducto').scrollIntoView();
+    window.scrollBy(0, -80);
+    $('catalogoNombre').focus({ preventScroll: true });
+    return;
+  }
+
   const boton = evento.target.closest('[data-borrar]');
   if (!boton) return;
   const posicion = Number(boton.dataset.borrar);
@@ -839,11 +928,12 @@ $('listaCatalogo').addEventListener('click', async evento => {
     peligro: true
   });
   if (!seguro) return;
+  if (negocio.catalogo[posicion] === productoEnEdicion) modoProducto(null);
   negocio.catalogo.splice(posicion, 1);
   guardar(CLAVE_NEGOCIO, negocio);
   dibujarCatalogo();
   dibujarSelectorCatalogo();
-  avisar('Producto eliminado');
+  celebrar('¡Producto eliminado!');
 });
 
 $('buscarProducto').addEventListener('input', dibujarCatalogo);
@@ -879,14 +969,17 @@ function dibujarCatalogo() {
     const titulo = letra !== letraAnterior ? `<div class="letra">${letra}</div>` : '';
     letraAnterior = letra;
     return `${titulo}
-    <div class="item">
+    <div class="item item-producto">
       <div class="item-nombre">
         <strong>${esc(p.nombre)}</strong>
         ${p.descripcion ? `<div class="item-detalle">${esc(p.descripcion)}</div>` : ''}
         <small>${dinero(p.precio)} · por ${esc(p.unidad.toLowerCase())}</small>
       </div>
-      <button type="button" class="boton boton-secundario boton-pequeno" data-usar="${p.i}">➕ Cotizar</button>
-      <button type="button" class="boton-borrar" data-borrar="${p.i}" aria-label="Eliminar">✕</button>
+      <div class="item-acciones">
+        <button type="button" class="boton boton-secundario boton-pequeno" data-usar="${p.i}">➕ Cotizar</button>
+        <button type="button" class="boton boton-secundario boton-pequeno" data-editar="${p.i}">✏️ Editar</button>
+        <button type="button" class="boton-borrar" data-borrar="${p.i}" aria-label="Eliminar">✕</button>
+      </div>
     </div>`;
   }).join('');
 }
@@ -1035,11 +1128,12 @@ $('archivoRespaldo').addEventListener('change', async evento => {
 
   historial = datos.historial;
   cotizacion = datos.borrador;
+  modoProducto(null);
   aplicarTema(negocio.tema);
   dibujarSelectorCatalogo();
   cargarFormulario();
   cargarFormularioNegocio();
-  avisar('Respaldo restaurado');
+  celebrar('¡Respaldo restaurado!');
 });
 
 // ==================== Inicio ====================
