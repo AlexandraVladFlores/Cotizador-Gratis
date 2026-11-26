@@ -1,6 +1,6 @@
 // Guarda los archivos de la app para que abra sin internet
-// IMPORTANTE: cada vez que cambies un archivo, sube este número (v8, v9...)
-const NOMBRE_CACHE = 'cotizador-v8';
+// IMPORTANTE: cada vez que cambies un archivo, sube este número (v10, v11...)
+const NOMBRE_CACHE = 'cotizador-v13';
 const ARCHIVOS = [
   './', 'index.html', 'estilos.css', 'app.js', 'manifest.json',
   'icono.svg', 'icono-192.png', 'icono-512.png', 'icono-maskable-512.png'
@@ -11,7 +11,8 @@ const LIBRERIA_PDF = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/
 self.addEventListener('install', evento => {
   evento.waitUntil(
     caches.open(NOMBRE_CACHE).then(async cache => {
-      await cache.addAll(ARCHIVOS);
+      // 'reload' evita que se guarde una copia vieja del navegador
+      await cache.addAll(ARCHIVOS.map(a => new Request(a, { cache: 'reload' })));
       // Si falla (sin internet), la app se instala de todos modos
       await fetch(LIBRERIA_PDF, { mode: 'no-cors' })
         .then(respuesta => cache.put(LIBRERIA_PDF, respuesta))
@@ -35,21 +36,27 @@ self.addEventListener('activate', evento => {
   self.clients.claim();
 });
 
-// Primero busca en el caché; si no está, lo pide a internet y lo guarda
+// Con internet pide siempre la versión más nueva de tus archivos;
+// sin internet usa la copia guardada
 self.addEventListener('fetch', evento => {
-  if (evento.request.method !== 'GET') return;
+  const peticion = evento.request;
+  if (peticion.method !== 'GET') return;
+
+  const esMia = new URL(peticion.url).origin === self.location.origin;
+
+  const deInternet = () =>
+    fetch(peticion, esMia ? { cache: 'no-cache' } : undefined).then(respuesta => {
+      // No se guardan errores (por ejemplo, un 404)
+      if (respuesta.ok || respuesta.type === 'opaque') {
+        const copia = respuesta.clone();
+        caches.open(NOMBRE_CACHE).then(cache => cache.put(peticion, copia));
+      }
+      return respuesta;
+    });
 
   evento.respondWith(
-    caches.match(evento.request).then(guardado => {
-      if (guardado) return guardado;
-      return fetch(evento.request).then(respuesta => {
-        // No se guardan errores (por ejemplo, un 404)
-        if (respuesta.ok || respuesta.type === 'opaque') {
-          const copia = respuesta.clone();
-          caches.open(NOMBRE_CACHE).then(cache => cache.put(evento.request, copia));
-        }
-        return respuesta;
-      });
-    })
+    esMia
+      ? deInternet().catch(() => caches.match(peticion))
+      : caches.match(peticion).then(guardado => guardado || deInternet())
   );
 });

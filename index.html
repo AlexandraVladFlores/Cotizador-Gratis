@@ -144,6 +144,7 @@
       </div>
 
       <button type="button" id="botonIrVista" class="boton boton-principal">Ver vista previa →</button>
+      <button type="button" id="botonNuevaCotizar" class="boton boton-peligro"><span class="icono" aria-hidden="true">✨</span>Nueva cotización</button>
     </section>
 
     <!-- ========== PANTALLA 2: VISTA PREVIA ========== -->
@@ -162,6 +163,47 @@
     <section id="pantalla-historial" class="pantalla">
       <input type="search" id="buscarHistorial" placeholder="Buscar por folio, cliente o asunto...">
       <div id="listaHistorial"></div>
+    </section>
+
+    <!-- ========== PANTALLA: MIS PRODUCTOS CREADOS ========== -->
+    <section id="pantalla-productos" class="pantalla">
+      <div class="tarjeta">
+        <h3>Crear producto o servicio</h3>
+        <p class="ayuda">Guarda tus productos o servicios frecuentes para agregarlos con un toque.</p>
+        <label for="catalogoNombre">Nombre</label>
+        <input type="text" id="catalogoNombre" placeholder="Ej. Silla Tiffany">
+        <label for="catalogoDescripcion">Descripción (opcional)</label>
+        <textarea id="catalogoDescripcion" rows="2" placeholder="Ej. Color dorado con cojín blanco"></textarea>
+        <div class="fila">
+          <div class="columna">
+            <label for="catalogoUnidad">Se vende por</label>
+            <select id="catalogoUnidad">
+              <option>Pieza</option>
+              <option>Servicio</option>
+              <option>Hora</option>
+              <option>Día</option>
+              <option>Metro</option>
+              <option>m²</option>
+              <option>Kg</option>
+              <option>Litro</option>
+              <option>Caja</option>
+              <option>Paquete</option>
+              <option>Lote</option>
+            </select>
+          </div>
+          <div class="columna">
+            <label>Precio</label>
+            <input type="number" id="catalogoPrecio" min="0" step="0.01">
+          </div>
+        </div>
+        <button type="button" id="botonAgregarCatalogo" class="boton boton-secundario">+ Guardar en catálogo</button>
+      </div>
+
+      <div class="tarjeta">
+        <h3>Lista de la A a la Z <span id="totalProductos"></span></h3>
+        <input type="search" id="buscarProducto" placeholder="Buscar producto..." aria-label="Buscar producto">
+        <div id="listaCatalogo"></div>
+      </div>
     </section>
 
     <!-- ========== PANTALLA 4: MI NEGOCIO ========== -->
@@ -240,34 +282,13 @@
       </div>
 
       <div class="tarjeta">
-        <h3>Mi catálogo</h3>
-        <p class="ayuda">Guarda tus productos o servicios frecuentes para agregarlos con un toque.</p>
-        <label>Descripción</label>
-        <input type="text" id="catalogoDescripcion">
-        <div class="fila">
-          <div class="columna">
-            <label>Unidad</label>
-            <select id="catalogoUnidad">
-              <option>Pieza</option>
-              <option>Servicio</option>
-              <option>Hora</option>
-              <option>Día</option>
-              <option>Metro</option>
-              <option>m²</option>
-              <option>Kg</option>
-              <option>Litro</option>
-              <option>Caja</option>
-              <option>Paquete</option>
-              <option>Lote</option>
-            </select>
-          </div>
-          <div class="columna">
-            <label>Precio</label>
-            <input type="number" id="catalogoPrecio" min="0" step="0.01">
-          </div>
-        </div>
-        <button type="button" id="botonAgregarCatalogo" class="boton boton-secundario">+ Guardar en catálogo</button>
-        <div id="listaCatalogo"></div>
+        <h3>Copia de seguridad</h3>
+        <p class="ayuda">Guarda tus productos, datos del negocio y cotizaciones en un archivo.
+        Para recuperarlos, toca Restaurar y elige ese archivo (normalmente está en Descargas).</p>
+        <button type="button" id="botonRespaldo" class="boton boton-principal"><span class="icono" aria-hidden="true">💾</span>Guardar respaldo</button>
+        <button type="button" id="botonRestaurar" class="boton boton-secundario"><span class="icono" aria-hidden="true">📥</span>Restaurar respaldo</button>
+        <input type="file" id="archivoRespaldo" accept=".json,application/json" hidden>
+        <p class="ayuda">El archivo contiene datos de tus clientes: guárdalo en un lugar privado.</p>
       </div>
 
     </section>
@@ -285,11 +306,26 @@
   <nav class="menu-inferior">
     <button type="button" class="opcion-menu activa" data-pantalla="cotizar"><span>✏️</span>Cotizar</button>
     <button type="button" class="opcion-menu" data-pantalla="vista"><span>📄</span>Vista previa</button>
+    <button type="button" class="opcion-menu" data-pantalla="productos"><span>📦</span>Productos</button>
     <button type="button" class="opcion-menu" data-pantalla="historial"><span>🗂️</span>Historial</button>
     <button type="button" class="opcion-menu" data-pantalla="negocio"><span>⚙️</span>Mi negocio</button>
   </nav>
 
-  <div id="aviso" class="aviso"></div>
+  <!-- Aviso corto -->
+  <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+  <!-- Ventana de confirmación -->
+  <div id="ventana" class="ventana-fondo" hidden>
+    <div class="ventana" role="alertdialog" aria-modal="true" aria-labelledby="ventanaTitulo" aria-describedby="ventanaMensaje">
+      <div id="ventanaIcono" class="ventana-icono" aria-hidden="true"></div>
+      <h2 id="ventanaTitulo"></h2>
+      <p id="ventanaMensaje"></p>
+      <div class="ventana-botones">
+        <button type="button" id="ventanaCancelar" class="boton boton-secundario">Cancelar</button>
+        <button type="button" id="ventanaAceptar" class="boton boton-principal">Aceptar</button>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

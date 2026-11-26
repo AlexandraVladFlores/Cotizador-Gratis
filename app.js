@@ -43,13 +43,60 @@ function guardar(clave, valor) {
   }
 }
 
-// Mensaje corto en pantalla
+// Mensaje corto en pantalla, con un icono según el tipo
 function avisar(mensaje) {
+  let icono = '✅';
+  if (/^(No |Escribe|Agrega|Necesitas|Ese archivo)/.test(mensaje)) icono = '⚠️';
+  else if (/^(Creando|Preparando)/.test(mensaje)) icono = '⏳';
+  else if (/^Revisa/.test(mensaje)) icono = '👉';
+
   const caja = $('aviso');
-  caja.textContent = mensaje;
+  caja.innerHTML = `<span aria-hidden="true">${icono}</span><span>${esc(mensaje)}</span>`;
   caja.classList.add('visible');
   clearTimeout(avisar.temporizador);
-  avisar.temporizador = setTimeout(() => caja.classList.remove('visible'), 2500);
+  avisar.temporizador = setTimeout(() => caja.classList.remove('visible'), 3200);
+}
+
+// Ventana de confirmación. Responde true (aceptar) o false (cancelar)
+function preguntar({ icono, titulo, mensaje, aceptar, peligro = false }) {
+  const ventana = $('ventana');
+  if (!ventana.hidden) return Promise.resolve(false); // ya hay una abierta
+
+  $('ventanaIcono').textContent = icono;
+  $('ventanaTitulo').textContent = titulo;
+  $('ventanaMensaje').textContent = mensaje;
+  $('ventanaAceptar').textContent = aceptar;
+  $('ventanaAceptar').className = 'boton ' + (peligro ? 'boton-eliminar' : 'boton-principal');
+
+  const focoAnterior = document.activeElement;
+  ventana.hidden = false;
+  document.body.classList.add('con-ventana');
+  $('ventanaCancelar').focus();
+
+  return new Promise(resolver => {
+    const cerrar = respuesta => {
+      ventana.hidden = true;
+      document.body.classList.remove('con-ventana');
+      ventana.onclick = null;
+      document.removeEventListener('keydown', alTeclear);
+      if (focoAnterior && focoAnterior.focus) focoAnterior.focus({ preventScroll: true });
+      resolver(respuesta);
+    };
+    const alTeclear = evento => {
+      if (evento.key === 'Escape') cerrar(false);
+      if (evento.key === 'Tab') { // el foco se queda en la ventana
+        evento.preventDefault();
+        const otro = document.activeElement === $('ventanaCancelar') ? 'ventanaAceptar' : 'ventanaCancelar';
+        $(otro).focus();
+      }
+    };
+    ventana.onclick = evento => {
+      if (evento.target.id === 'ventanaAceptar') cerrar(true);
+      // tocar fuera de la ventana también cancela
+      if (evento.target.id === 'ventanaCancelar' || evento.target === ventana) cerrar(false);
+    };
+    document.addEventListener('keydown', alTeclear);
+  });
 }
 
 // Lee y escribe valores usando rutas como "cliente.nombre"
@@ -119,6 +166,13 @@ const NEGOCIO_BASE = {
 const ESTADOS = ['Pendiente', 'Aceptada', 'Rechazada'];
 
 let negocio = { ...NEGOCIO_BASE, ...leerGuardado(CLAVE_NEGOCIO, {}) };
+// Los productos creados antes solo tenían "descripcion": ahora ese texto es el nombre
+function normalizarProducto(p) {
+  if (p.nombre) return { ...p, descripcion: p.descripcion || '' };
+  return { ...p, nombre: p.descripcion || '', descripcion: '' };
+}
+negocio.catalogo = negocio.catalogo.map(normalizarProducto);
+
 let historial = leerGuardado(CLAVE_HISTORIAL, []);
 let numeroFolio = leerGuardado(CLAVE_NUMERO_FOLIO, 1);
 let cotizacion;
@@ -194,6 +248,7 @@ function calcular(c) {
 const TITULOS = {
   cotizar: 'Nueva cotización',
   vista: 'Vista previa',
+  productos: 'Mis productos creados',
   historial: 'Historial',
   negocio: 'Mi negocio'
 };
@@ -210,6 +265,7 @@ function mostrarPantalla(nombre) {
   window.scrollTo(0, 0);
 
   if (nombre === 'vista') $('documento').innerHTML = htmlDocumento(cotizacion);
+  if (nombre === 'productos') dibujarCatalogo();
   if (nombre === 'historial') dibujarHistorial();
   if (nombre === 'negocio') cargarFormularioNegocio();
 }
@@ -248,9 +304,16 @@ $('pantalla-cotizar').addEventListener('input', alCambiarCampo);
 $('pantalla-cotizar').addEventListener('change', alCambiarCampo);
 
 // ----- Catálogo en el selector -----
+// Devuelve los productos de la A a la Z, recordando su posición original (i)
+function productosOrdenados() {
+  return negocio.catalogo
+    .map((p, i) => ({ ...p, i }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base', numeric: true }));
+}
+
 function dibujarSelectorCatalogo() {
-  const opciones = negocio.catalogo.map((p, i) =>
-    `<option value="${i}">${esc(p.descripcion)} (${dinero(p.precio)} / ${esc(p.unidad)})</option>`
+  const opciones = productosOrdenados().map(({ i, ...p }) =>
+    `<option value="${i}">${esc(p.nombre)} (${dinero(p.precio)} / ${esc(p.unidad)})</option>`
   ).join('');
   $('itemCatalogo').innerHTML = '<option value="">-- Escribir manualmente --</option>' + opciones;
 }
@@ -259,7 +322,9 @@ $('itemCatalogo').addEventListener('change', () => {
   const indice = $('itemCatalogo').value;
   if (indice === '') return;
   const producto = negocio.catalogo[indice];
-  $('itemDescripcion').value = producto.descripcion;
+  // En la cotización aparecen el nombre y la descripción (en una sola línea)
+  $('itemDescripcion').value = [producto.nombre, producto.descripcion.replace(/\s+/g, ' ').trim()]
+    .filter(Boolean).join(' - ');
   $('itemUnidad').value = producto.unidad;
   $('itemPrecio').value = producto.precio;
   $('itemCantidad').value = 1;
@@ -551,13 +616,31 @@ $('botonCompartir').addEventListener('click', async () => {
   }
 });
 
-$('botonNueva').addEventListener('click', () => {
-  if (!confirm('¿Empezar una cotización nueva? Lo que no hayas guardado se perderá.')) return;
+// El mismo botón está en "Cotizar" y en "Vista previa"
+async function nuevaCotizacion() {
+  const seguro = await preguntar({
+    icono: '✨',
+    titulo: '¿Nueva cotización?',
+    mensaje: 'Se limpiarán los campos. Lo que no hayas guardado se perderá.',
+    aceptar: 'Sí, empezar'
+  });
+  if (!seguro) return;
   cotizacion = crearCotizacion();
   guardarBorrador();
   cargarFormulario();
+
+  // Limpia también el concepto que se estaba escribiendo
+  $('itemCatalogo').value = '';
+  $('itemDescripcion').value = '';
+  $('itemUnidad').selectedIndex = 0;
+  $('itemCantidad').value = 1;
+  $('itemPrecio').value = '';
+
   mostrarPantalla('cotizar');
-});
+}
+
+$('botonNueva').addEventListener('click', nuevaCotizacion);
+$('botonNuevaCotizar').addEventListener('click', nuevaCotizacion);
 
 // ==================== Pantalla: Historial ====================
 
@@ -595,7 +678,7 @@ function dibujarHistorial() {
 
 $('buscarHistorial').addEventListener('input', dibujarHistorial);
 
-$('listaHistorial').addEventListener('click', evento => {
+$('listaHistorial').addEventListener('click', async evento => {
   const boton = evento.target.closest('[data-accion]');
   if (!boton) return;
 
@@ -631,10 +714,18 @@ $('listaHistorial').addEventListener('click', evento => {
   }
 
   if (accion === 'borrar') {
-    if (!confirm(`¿Eliminar la cotización ${folio}?`)) return;
+    const seguro = await preguntar({
+      icono: '🗑️',
+      titulo: '¿Eliminar cotización?',
+      mensaje: `Se borrará la cotización ${folio}. No se puede deshacer.`,
+      aceptar: 'Eliminar',
+      peligro: true
+    });
+    if (!seguro) return;
     historial.splice(posicion, 1);
     guardar(CLAVE_HISTORIAL, historial);
     dibujarHistorial();
+    avisar('Cotización eliminada');
   }
 });
 
@@ -645,7 +736,6 @@ function cargarFormularioNegocio() {
     campo.value = negocio[campo.dataset.negocio] ?? '';
   });
   dibujarLogo();
-  dibujarCatalogo();
 }
 
 $('pantalla-negocio').addEventListener('input', evento => {
@@ -705,17 +795,19 @@ $('vistaLogo').addEventListener('click', evento => {
 
 // ----- Catálogo -----
 $('botonAgregarCatalogo').addEventListener('click', () => {
+  const nombre = $('catalogoNombre').value.trim();
   const descripcion = $('catalogoDescripcion').value.trim();
   const precio = parseFloat($('catalogoPrecio').value);
 
-  if (!descripcion || isNaN(precio) || precio < 0) {
-    avisar('Escribe la descripción y el precio.');
+  if (!nombre || isNaN(precio) || precio < 0) {
+    avisar('Escribe el nombre y el precio.');
     return;
   }
 
-  negocio.catalogo.push({ descripcion, unidad: $('catalogoUnidad').value, precio });
+  negocio.catalogo.push({ nombre, descripcion, unidad: $('catalogoUnidad').value, precio });
   guardar(CLAVE_NEGOCIO, negocio);
 
+  $('catalogoNombre').value = '';
   $('catalogoDescripcion').value = '';
   $('catalogoPrecio').value = '';
   dibujarCatalogo();
@@ -723,23 +815,232 @@ $('botonAgregarCatalogo').addEventListener('click', () => {
   avisar('Guardado en el catálogo');
 });
 
-$('listaCatalogo').addEventListener('click', evento => {
+$('listaCatalogo').addEventListener('click', async evento => {
+  const usar = evento.target.closest('[data-usar]');
+  if (usar) {
+    // Llena el formulario de la cotización con el producto elegido
+    $('itemCatalogo').value = usar.dataset.usar;
+    $('itemCatalogo').dispatchEvent(new Event('change'));
+    mostrarPantalla('cotizar');
+    $('itemCatalogo').closest('.tarjeta').scrollIntoView();
+    window.scrollBy(0, -80); // para que la barra superior no lo tape
+    avisar('Revisa la cantidad y toca "Agregar concepto".');
+    return;
+  }
+
   const boton = evento.target.closest('[data-borrar]');
   if (!boton) return;
-  negocio.catalogo.splice(Number(boton.dataset.borrar), 1);
+  const posicion = Number(boton.dataset.borrar);
+  const seguro = await preguntar({
+    icono: '🗑️',
+    titulo: '¿Eliminar producto?',
+    mensaje: `Se borrará "${negocio.catalogo[posicion].nombre}". No se puede deshacer.`,
+    aceptar: 'Eliminar',
+    peligro: true
+  });
+  if (!seguro) return;
+  negocio.catalogo.splice(posicion, 1);
   guardar(CLAVE_NEGOCIO, negocio);
   dibujarCatalogo();
   dibujarSelectorCatalogo();
+  avisar('Producto eliminado');
 });
 
-function dibujarCatalogo() {
-  $('listaCatalogo').innerHTML = negocio.catalogo.map((p, i) => `
-    <div class="item">
-      <div>${esc(p.descripcion)}<br><small>${dinero(p.precio)} / ${esc(p.unidad)}</small></div>
-      <button type="button" class="boton-borrar" data-borrar="${i}" aria-label="Quitar">✕</button>
-    </div>
-  `).join('');
+$('buscarProducto').addEventListener('input', dibujarCatalogo);
+
+// Quita acentos para ordenar y buscar ("Árbol" cuenta como "A")
+function sinAcentos(texto) {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
+
+// Letra del grupo: la Ñ tiene el suyo; números y símbolos van en "#"
+function letraInicial(texto) {
+  const primera = texto.trim().charAt(0).toUpperCase();
+  if (primera === 'Ñ') return 'Ñ';
+  const letra = sinAcentos(primera).toUpperCase();
+  return /^[A-Z]$/.test(letra) ? letra : '#';
+}
+
+function dibujarCatalogo() {
+  const filtro = sinAcentos($('buscarProducto').value.trim());
+  const visibles = productosOrdenados().filter(p => sinAcentos(`${p.nombre} ${p.descripcion}`).includes(filtro));
+  $('totalProductos').textContent = `(${negocio.catalogo.length})`;
+
+  if (visibles.length === 0) {
+    $('listaCatalogo').innerHTML = `<p class="vacio">${
+      negocio.catalogo.length ? 'No se encontraron productos.' : 'Todavía no has creado productos.'
+    }</p>`;
+    return;
+  }
+
+  let letraAnterior = '';
+  $('listaCatalogo').innerHTML = visibles.map(p => {
+    const letra = letraInicial(p.nombre);
+    const titulo = letra !== letraAnterior ? `<div class="letra">${letra}</div>` : '';
+    letraAnterior = letra;
+    return `${titulo}
+    <div class="item">
+      <div class="item-nombre">
+        <strong>${esc(p.nombre)}</strong>
+        ${p.descripcion ? `<div class="item-detalle">${esc(p.descripcion)}</div>` : ''}
+        <small>${dinero(p.precio)} · por ${esc(p.unidad.toLowerCase())}</small>
+      </div>
+      <button type="button" class="boton boton-secundario boton-pequeno" data-usar="${p.i}">➕ Cotizar</button>
+      <button type="button" class="boton-borrar" data-borrar="${p.i}" aria-label="Eliminar">✕</button>
+    </div>`;
+  }).join('');
+}
+
+// ==================== Copia de seguridad ====================
+
+const MARCA_RESPALDO = 'cotizador-negocios';
+
+$('botonRespaldo').addEventListener('click', () => {
+  const respaldo = {
+    app: MARCA_RESPALDO,
+    version: 1,
+    creado: new Date().toISOString(),
+    negocio,
+    historial,
+    numeroFolio,
+    borrador: cotizacion
+  };
+  const blob = new Blob([JSON.stringify(respaldo)], { type: 'application/json' });
+  const enlace = document.createElement('a');
+  enlace.href = URL.createObjectURL(blob);
+  enlace.download = `respaldo-cotizador-${hoyISO()}.json`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(enlace.href), 4000);
+  avisar('Respaldo creado. Revisa tus Descargas.');
+});
+
+// ----- Revisión del archivo antes de usarlo -----
+const esObjeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Toma solo los campos conocidos y respeta el tipo (texto, número o sí/no)
+function copiarCampos(base, datos) {
+  const limpio = { ...base };
+  Object.keys(base).forEach(clave => {
+    const valor = datos[clave];
+    if (valor === undefined || valor === null) return;
+    if (typeof base[clave] === 'string') limpio[clave] = String(valor);
+    if (typeof base[clave] === 'number') limpio[clave] = num(valor);
+    if (typeof base[clave] === 'boolean') limpio[clave] = valor === true;
+  });
+  return limpio;
+}
+
+function limpiarConcepto(dato) {
+  if (!esObjeto(dato)) throw new Error('Concepto no válido');
+  return copiarCampos({ descripcion: '', unidad: 'Pieza', cantidad: 0, precio: 0 }, dato);
+}
+
+function limpiarCotizacion(dato) {
+  if (!esObjeto(dato) || !Array.isArray(dato.items)) throw new Error('Cotización no válida');
+  const base = crearCotizacion();
+  const limpia = copiarCampos(base, dato);
+  // Estos campos pueden venir como texto o número según cómo se capturaron
+  ['vigenciaDias', 'descuentoPorcentaje', 'envio', 'ivaPorcentaje', 'anticipoPorcentaje']
+    .forEach(clave => { limpia[clave] = num(dato[clave] ?? base[clave]); });
+  limpia.cliente = copiarCampos(base.cliente, esObjeto(dato.cliente) ? dato.cliente : {});
+  limpia.items = dato.items.map(limpiarConcepto);
+  if (!ESTADOS.includes(limpia.estado)) limpia.estado = 'Pendiente';
+  return limpia;
+}
+
+function limpiarRespaldo(dato) {
+  if (!esObjeto(dato) || dato.app !== MARCA_RESPALDO ||
+      !esObjeto(dato.negocio) || !Array.isArray(dato.historial)) {
+    throw new Error('No es un respaldo de esta app');
+  }
+  const datosNegocio = copiarCampos(NEGOCIO_BASE, dato.negocio);
+  const catalogo = Array.isArray(dato.negocio.catalogo) ? dato.negocio.catalogo : [];
+  datosNegocio.catalogo = catalogo.map(p => {
+    if (!esObjeto(p)) throw new Error('Producto no válido');
+    return normalizarProducto(
+      copiarCampos({ nombre: '', descripcion: '', unidad: 'Pieza', precio: 0 }, p)
+    );
+  });
+  // El logotipo solo se acepta si es una imagen como las que guarda la app
+  if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(datosNegocio.logo)) datosNegocio.logo = '';
+
+  return {
+    negocio: datosNegocio,
+    historial: dato.historial.map(limpiarCotizacion),
+    numeroFolio: Math.max(1, Math.floor(num(dato.numeroFolio))),
+    borrador: dato.borrador ? limpiarCotizacion(dato.borrador) : null
+  };
+}
+
+// Escribe todo; si algo falla, deja los datos como estaban
+function escribirRespaldo(datos) {
+  const nuevos = {
+    [CLAVE_NEGOCIO]: datos.negocio,
+    [CLAVE_HISTORIAL]: datos.historial,
+    [CLAVE_NUMERO_FOLIO]: datos.numeroFolio,
+    [CLAVE_BORRADOR]: datos.borrador
+  };
+  const anteriores = Object.keys(nuevos).map(clave => [clave, localStorage.getItem(clave)]);
+  try {
+    Object.entries(nuevos).forEach(([clave, valor]) => localStorage.setItem(clave, JSON.stringify(valor)));
+  } catch (error) {
+    anteriores.forEach(([clave]) => localStorage.removeItem(clave));
+    anteriores.forEach(([clave, texto]) => { if (texto !== null) localStorage.setItem(clave, texto); });
+    throw error;
+  }
+}
+
+$('botonRestaurar').addEventListener('click', () => $('archivoRespaldo').click());
+
+$('archivoRespaldo').addEventListener('change', async evento => {
+  const archivo = evento.target.files[0];
+  evento.target.value = ''; // permite volver a elegir el mismo archivo
+  if (!archivo) return;
+
+  let datos;
+  try {
+    datos = limpiarRespaldo(JSON.parse(await archivo.text()));
+  } catch (error) {
+    avisar('Ese archivo no es un respaldo válido.');
+    return;
+  }
+
+  const pregunta =
+    `El respaldo tiene ${datos.negocio.catalogo.length} productos y ` +
+    `${datos.historial.length} cotizaciones guardadas.\n\n` +
+    'Reemplazará TODOS los datos actuales de la app. ¿Continuar?';
+  const seguro = await preguntar({
+    icono: '📥',
+    titulo: '¿Restaurar respaldo?',
+    mensaje: pregunta,
+    aceptar: 'Restaurar',
+    peligro: true
+  });
+  if (!seguro) return;
+
+  try {
+    // El folio y el borrador se preparan con el negocio ya restaurado
+    negocio = datos.negocio;
+    numeroFolio = datos.numeroFolio;
+    datos.borrador = datos.borrador || crearCotizacion();
+    escribirRespaldo(datos);
+  } catch (error) {
+    negocio = { ...NEGOCIO_BASE, ...leerGuardado(CLAVE_NEGOCIO, {}) };
+    numeroFolio = leerGuardado(CLAVE_NUMERO_FOLIO, 1);
+    avisar('No se pudo restaurar. Revisa el espacio del teléfono.');
+    return;
+  }
+
+  historial = datos.historial;
+  cotizacion = datos.borrador;
+  aplicarTema(negocio.tema);
+  dibujarSelectorCatalogo();
+  cargarFormulario();
+  cargarFormularioNegocio();
+  avisar('Respaldo restaurado');
+});
 
 // ==================== Inicio ====================
 
