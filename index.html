@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1f3a5f">
+  <title>Cotizador de Negocios</title>
+  <!-- Aplica el tema antes de dibujar la página, para que no parpadee -->
+  <script>
+    try {
+      const tema = JSON.parse(localStorage.getItem('cotizador_negocio') || '{}').tema;
+      if (tema) document.documentElement.dataset.tema = tema;
+    } catch (error) {}
+  </script>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icono.svg">
+  <link rel="apple-touch-icon" href="icono-192.png">
+  <link rel="stylesheet" href="estilos.css">
+  <!-- Genera el PDF (incluye html2canvas y jsPDF) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+
+  <header class="barra-superior">
+    <div>
+      <h1 id="tituloPantalla">Nueva cotización</h1>
+      <p class="autora">Hecho por: Laura A. Flores</p>
+    </div>
+    <span id="folioActual" class="folio-chip"></span>
+  </header>
+
+  <main>
+
+    <!-- ========== PANTALLA 1: COTIZAR ========== -->
+    <section id="pantalla-cotizar" class="pantalla activa">
+
+      <div class="tarjeta">
+        <h3>1. Datos del cliente</h3>
+        <label>Nombre del cliente</label>
+        <input type="text" data-campo="cliente.nombre" placeholder="Ej. Sofía Ramírez">
+        <label>Empresa (opcional)</label>
+        <input type="text" data-campo="cliente.empresa" placeholder="Ej. Constructora del Pacífico">
+        <div class="fila">
+          <div class="columna">
+            <label>Teléfono</label>
+            <input type="tel" data-campo="cliente.telefono" placeholder="669 000 0000">
+          </div>
+          <div class="columna">
+            <label>Correo</label>
+            <input type="email" data-campo="cliente.correo" placeholder="cliente@correo.com">
+          </div>
+        </div>
+        <label>Dirección (opcional)</label>
+        <input type="text" data-campo="cliente.direccion" placeholder="Calle, número, colonia, ciudad">
+      </div>
+
+      <div class="tarjeta">
+        <h3>2. Datos de la cotización</h3>
+        <label>Asunto o proyecto</label>
+        <input type="text" data-campo="asunto" placeholder="Ej. Pedido para evento de 50 personas">
+        <div class="fila">
+          <div class="columna">
+            <label>Fecha de emisión</label>
+            <input type="date" data-campo="fecha">
+          </div>
+          <div class="columna">
+            <label>Entrega / ejecución</label>
+            <input type="date" data-campo="fechaEntrega">
+          </div>
+        </div>
+        <label>Vigencia (días naturales)</label>
+        <input type="number" data-campo="vigenciaDias" min="1">
+      </div>
+
+      <div class="tarjeta">
+        <h3>3. Productos y servicios</h3>
+        <label>Elegir de mi catálogo (opcional)</label>
+        <select id="itemCatalogo"></select>
+
+        <label>Descripción</label>
+        <input type="text" id="itemDescripcion" placeholder="Ej. Instalación de cámara de seguridad">
+        <div class="fila">
+          <div class="columna">
+            <label>Unidad</label>
+            <select id="itemUnidad">
+              <option>Pieza</option>
+              <option>Servicio</option>
+              <option>Hora</option>
+              <option>Día</option>
+              <option>Metro</option>
+              <option>m²</option>
+              <option>Kg</option>
+              <option>Litro</option>
+              <option>Caja</option>
+              <option>Paquete</option>
+              <option>Lote</option>
+            </select>
+          </div>
+          <div class="columna">
+            <label>Cantidad</label>
+            <input type="number" id="itemCantidad" value="1" min="0" step="any">
+          </div>
+          <div class="columna">
+            <label>Precio unit.</label>
+            <input type="number" id="itemPrecio" placeholder="0.00" min="0" step="0.01">
+          </div>
+        </div>
+        <button type="button" id="botonAgregar" class="boton boton-secundario">+ Agregar concepto</button>
+
+        <div id="listaItems"></div>
+      </div>
+
+      <div class="tarjeta">
+        <h3>4. Descuentos, envío e impuestos</h3>
+        <div class="fila">
+          <div class="columna">
+            <label>Descuento (%)</label>
+            <input type="number" data-campo="descuentoPorcentaje" min="0" max="100" step="any">
+          </div>
+          <div class="columna">
+            <label>Envío o flete ($)</label>
+            <input type="number" data-campo="envio" min="0" step="0.01">
+          </div>
+        </div>
+        <div class="fila">
+          <div class="columna">
+            <label>Anticipo (%)</label>
+            <input type="number" data-campo="anticipoPorcentaje" min="0" max="100" step="any">
+          </div>
+          <div class="columna casilla">
+            <input type="checkbox" id="casillaIva" data-campo="aplicaIva">
+            <label for="casillaIva">Agregar IVA</label>
+          </div>
+        </div>
+        <div id="resumenTotales" class="resumen-totales"></div>
+      </div>
+
+      <div class="tarjeta">
+        <h3>5. Notas y condiciones</h3>
+        <label>Notas para el cliente (opcional)</label>
+        <textarea data-campo="notas" rows="3" placeholder="Ej. Incluye instalación y garantía de 6 meses."></textarea>
+        <label>Condiciones de pago y entrega</label>
+        <textarea data-campo="condiciones" rows="5"></textarea>
+      </div>
+
+      <button type="button" id="botonIrVista" class="boton boton-principal">Ver vista previa →</button>
+    </section>
+
+    <!-- ========== PANTALLA 2: VISTA PREVIA ========== -->
+    <section id="pantalla-vista" class="pantalla">
+      <div id="documento" class="contenedor-documento"></div>
+
+      <div class="acciones">
+        <button type="button" id="botonGuardar" class="boton boton-principal"><span class="icono" aria-hidden="true">💾</span>Guardar cotización</button>
+        <button type="button" id="botonPdf" class="boton boton-secundario"><span class="icono" aria-hidden="true">📄</span>Descargar PDF</button>
+        <button type="button" id="botonCompartir" class="boton boton-whatsapp"><span class="icono" aria-hidden="true">📤</span>Compartir por WhatsApp</button>
+        <button type="button" id="botonNueva" class="boton boton-peligro"><span class="icono" aria-hidden="true">✨</span>Nueva cotización</button>
+      </div>
+    </section>
+
+    <!-- ========== PANTALLA 3: HISTORIAL ========== -->
+    <section id="pantalla-historial" class="pantalla">
+      <input type="search" id="buscarHistorial" placeholder="Buscar por folio, cliente o asunto...">
+      <div id="listaHistorial"></div>
+    </section>
+
+    <!-- ========== PANTALLA 4: MI NEGOCIO ========== -->
+    <section id="pantalla-negocio" class="pantalla">
+
+      <div class="tarjeta">
+        <h3>Tema de colores</h3>
+        <p class="ayuda">Cambia la app, la vista previa y el PDF.</p>
+        <div id="selectorTema" class="temas">
+          <button type="button" class="opcion-tema" data-tema-opcion="clasico" aria-pressed="false">
+            <span class="muestra"><i style="background:#ffffff"></i><i style="background:#e8eef7"></i><i style="background:#1f3a5f"></i></span>Clásico
+          </button>
+          <button type="button" class="opcion-tema" data-tema-opcion="calido" aria-pressed="false">
+            <span class="muestra"><i style="background:#f5ebdd"></i><i style="background:#e8b4b8"></i><i style="background:#9c4a5e"></i></span>Cálido
+          </button>
+          <button type="button" class="opcion-tema" data-tema-opcion="electro" aria-pressed="false">
+            <span class="muestra"><i style="background:#000000"></i><i style="background:#ff5fa8"></i><i style="background:#ffc2dc"></i></span>Electro
+          </button>
+          <button type="button" class="opcion-tema" data-tema-opcion="formal" aria-pressed="false">
+            <span class="muestra"><i style="background:#17191c"></i><i style="background:#a8894a"></i><i style="background:#eeebe3"></i></span>Formal
+          </button>
+        </div>
+      </div>
+
+      <div class="tarjeta">
+        <h3>Datos del negocio</h3>
+        <label>Nombre del negocio</label>
+        <input type="text" data-negocio="nombre" placeholder="Ej. Servicios Roca">
+        <label>Giro o descripción corta</label>
+        <input type="text" data-negocio="giro" placeholder="Ej. Pasteles artesanales y rebanadas">
+        <label>RFC (opcional)</label>
+        <input type="text" data-negocio="rfc">
+        <label>Dirección</label>
+        <input type="text" data-negocio="direccion">
+        <div class="fila">
+          <div class="columna">
+            <label>Teléfono</label>
+            <input type="tel" data-negocio="telefono">
+          </div>
+          <div class="columna">
+            <label>Correo</label>
+            <input type="email" data-negocio="correo">
+          </div>
+        </div>
+
+        <label>Logotipo (opcional)</label>
+        <input type="file" id="archivoLogo" accept="image/*">
+        <div id="vistaLogo" class="vista-logo"></div>
+      </div>
+
+      <div class="tarjeta">
+        <h3>Valores por defecto</h3>
+        <p class="ayuda">Se usan en las cotizaciones nuevas.</p>
+        <div class="fila">
+          <div class="columna">
+            <label>Prefijo del folio</label>
+            <input type="text" data-negocio="prefijoFolio" maxlength="6">
+          </div>
+          <div class="columna">
+            <label>IVA (%)</label>
+            <input type="number" data-negocio="ivaPorcentaje" min="0" step="any">
+          </div>
+        </div>
+        <div class="fila">
+          <div class="columna">
+            <label>Vigencia (días)</label>
+            <input type="number" data-negocio="vigenciaDias" min="1">
+          </div>
+          <div class="columna">
+            <label>Anticipo (%)</label>
+            <input type="number" data-negocio="anticipoPorcentaje" min="0" max="100" step="any">
+          </div>
+        </div>
+        <label>Condiciones de pago y entrega</label>
+        <textarea data-negocio="condiciones" rows="6"></textarea>
+      </div>
+
+      <div class="tarjeta">
+        <h3>Mi catálogo</h3>
+        <p class="ayuda">Guarda tus productos o servicios frecuentes para agregarlos con un toque.</p>
+        <label>Descripción</label>
+        <input type="text" id="catalogoDescripcion">
+        <div class="fila">
+          <div class="columna">
+            <label>Unidad</label>
+            <select id="catalogoUnidad">
+              <option>Pieza</option>
+              <option>Servicio</option>
+              <option>Hora</option>
+              <option>Día</option>
+              <option>Metro</option>
+              <option>m²</option>
+              <option>Kg</option>
+              <option>Litro</option>
+              <option>Caja</option>
+              <option>Paquete</option>
+              <option>Lote</option>
+            </select>
+          </div>
+          <div class="columna">
+            <label>Precio</label>
+            <input type="number" id="catalogoPrecio" min="0" step="0.01">
+          </div>
+        </div>
+        <button type="button" id="botonAgregarCatalogo" class="boton boton-secundario">+ Guardar en catálogo</button>
+        <div id="listaCatalogo"></div>
+      </div>
+
+    </section>
+
+    <!-- Pie de página: donación voluntaria (se muestra al poner tu enlace en app.js) -->
+    <footer id="pieDonacion" class="pie-donacion" hidden>
+      <p>¿Te fue útil esta app? 💖<br>
+      Si quieres apoyar mi trabajo, puedes hacer una donación voluntaria.
+      Cualquier cantidad se agradece de corazón.</p>
+      <a id="botonDonar" class="boton-donar" target="_blank" rel="noopener noreferrer">💝 Donar con PayPal</a>
+    </footer>
+  </main>
+
+  <!-- Menú inferior -->
+  <nav class="menu-inferior">
+    <button type="button" class="opcion-menu activa" data-pantalla="cotizar"><span>✏️</span>Cotizar</button>
+    <button type="button" class="opcion-menu" data-pantalla="vista"><span>📄</span>Vista previa</button>
+    <button type="button" class="opcion-menu" data-pantalla="historial"><span>🗂️</span>Historial</button>
+    <button type="button" class="opcion-menu" data-pantalla="negocio"><span>⚙️</span>Mi negocio</button>
+  </nav>
+
+  <div id="aviso" class="aviso"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
